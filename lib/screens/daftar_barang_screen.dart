@@ -1,7 +1,5 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../models/barang.dart';
 import '../providers/barang_provider.dart';
 import 'detail_barang_screen.dart';
@@ -11,15 +9,30 @@ class DaftarBarangScreen extends StatefulWidget {
   const DaftarBarangScreen({super.key});
 
   @override
-  State<DaftarBarangScreen> createState() =>
-      _DaftarBarangScreenState();
+  State<DaftarBarangScreen> createState() => _DaftarBarangScreenState();
 }
 
 class _DaftarBarangScreenState extends State<DaftarBarangScreen> {
   String kataKunci = '';
 
+  @override
+  void initState() {
+    super.initState();
+
+    // Memuat data barang ketika halaman dibuka.
+    Future.microtask(() {
+      if (!mounted) return;
+      context.read<BarangProvider>().muatBarang();
+    });
+  }
+
   String rupiah(double harga) {
     return 'Rp ${harga.toStringAsFixed(0)}';
+  }
+
+  Future<void> _muatUlang() async {
+    if (!mounted) return;
+    await context.read<BarangProvider>().muatBarang();
   }
 
   @override
@@ -29,7 +42,7 @@ class _DaftarBarangScreenState extends State<DaftarBarangScreen> {
     final barangTampil = provider.daftarBarang.where((barang) {
       final nama = barang.nama.toLowerCase();
       final kategori = barang.kategori.toLowerCase();
-      final cari = kataKunci.toLowerCase();
+      final cari = kataKunci.trim().toLowerCase();
 
       return nama.contains(cari) || kategori.contains(cari);
     }).toList();
@@ -45,9 +58,7 @@ class _DaftarBarangScreenState extends State<DaftarBarangScreen> {
         onPressed: () {
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const TambahBarangScreen(),
-            ),
+            MaterialPageRoute(builder: (_) => const TambahBarangScreen()),
           );
         },
         icon: const Icon(Icons.add),
@@ -56,9 +67,7 @@ class _DaftarBarangScreenState extends State<DaftarBarangScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final padding = constraints.maxWidth >= 700
-                ? 32.0
-                : 16.0;
+            final padding = constraints.maxWidth >= 700 ? 32.0 : 16.0;
 
             return Center(
               child: ConstrainedBox(
@@ -68,6 +77,7 @@ class _DaftarBarangScreenState extends State<DaftarBarangScreen> {
                   child: Column(
                     children: [
                       TextField(
+                        autocorrect: false,
                         decoration: InputDecoration(
                           hintText: 'Cari nama atau kategori barang...',
                           prefixIcon: const Icon(Icons.search),
@@ -84,38 +94,16 @@ class _DaftarBarangScreenState extends State<DaftarBarangScreen> {
                         },
                       ),
                       const SizedBox(height: 16),
-                      Expanded(
-                        child: barangTampil.isEmpty
-                            ? const Center(
-                                child: Text(
-                                  'Barang tidak ditemukan.',
-                                  textAlign: TextAlign.center,
-                                ),
-                              )
-                            : ListView.separated(
-                                itemCount: barangTampil.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 8),
-                                itemBuilder: (context, index) {
-                                  final barang = barangTampil[index];
 
-                                  return _KartuBarang(
-                                    barang: barang,
-                                    harga: rupiah(barang.harga),
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              DetailBarangScreen(
-                                            barangId: barang.id,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  );
-                                },
-                              ),
+                      if (provider.isLoading &&
+                          provider.daftarBarang.isNotEmpty)
+                        const LinearProgressIndicator(),
+
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: _muatUlang,
+                          child: _buildIsiDaftar(provider, barangTampil),
+                        ),
                       ),
                     ],
                   ),
@@ -125,6 +113,103 @@ class _DaftarBarangScreenState extends State<DaftarBarangScreen> {
           },
         ),
       ),
+    );
+  }
+
+  Widget _buildIsiDaftar(BarangProvider provider, List<Barang> barangTampil) {
+    if (provider.isLoading && provider.daftarBarang.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const [
+          SizedBox(height: 180),
+          Center(child: CircularProgressIndicator()),
+          SizedBox(height: 16),
+          Center(child: Text('Memuat data barang...')),
+        ],
+      );
+    }
+
+    if (provider.errorMessage != null && provider.daftarBarang.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 100),
+          const Icon(Icons.error_outline, size: 56, color: Colors.red),
+          const SizedBox(height: 12),
+          const Center(
+            child: Text(
+              'Gagal memuat data barang.',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              provider.errorMessage!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          Center(
+            child: ElevatedButton.icon(
+              onPressed: _muatUlang,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba Lagi'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (barangTampil.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 120),
+          const Icon(Icons.inventory_2_outlined, size: 64, color: Colors.grey),
+          const SizedBox(height: 12),
+          Center(
+            child: Text(
+              provider.daftarBarang.isEmpty
+                  ? 'Belum ada barang.'
+                  : 'Barang tidak ditemukan.',
+              style: const TextStyle(color: Colors.black54),
+            ),
+          ),
+          if (provider.daftarBarang.isEmpty)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Tambahkan barang pertama melalui tombol di bawah.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      itemCount: barangTampil.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final barang = barangTampil[index];
+
+        return _KartuBarang(
+          barang: barang,
+          harga: rupiah(barang.harga),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DetailBarangScreen(barangId: barang.id),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -170,12 +255,8 @@ class _KartuBarang extends StatelessWidget {
               Text(
                 'Stok: ${barang.stok}',
                 style: TextStyle(
-                  color: stokMenipis
-                      ? Colors.deepOrange
-                      : Colors.black54,
-                  fontWeight: stokMenipis
-                      ? FontWeight.bold
-                      : FontWeight.normal,
+                  color: stokMenipis ? Colors.deepOrange : Colors.black54,
+                  fontWeight: stokMenipis ? FontWeight.bold : FontWeight.normal,
                 ),
               ),
             ],

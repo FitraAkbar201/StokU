@@ -1,17 +1,12 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../models/barang.dart';
 import '../providers/barang_provider.dart';
 
 class EditBarangScreen extends StatefulWidget {
   final String barangId;
 
-  const EditBarangScreen({
-    super.key,
-    required this.barangId,
-  });
+  const EditBarangScreen({super.key, required this.barangId});
 
   @override
   State<EditBarangScreen> createState() => _EditBarangScreenState();
@@ -26,6 +21,7 @@ class _EditBarangScreenState extends State<EditBarangScreen> {
   final _deskripsiController = TextEditingController();
 
   bool _sudahDiisi = false;
+  bool _isSaving = false;
 
   @override
   void didChangeDependencies() {
@@ -33,9 +29,7 @@ class _EditBarangScreenState extends State<EditBarangScreen> {
 
     if (_sudahDiisi) return;
 
-    final barang = context
-        .read<BarangProvider>()
-        .cariBarang(widget.barangId);
+    final barang = context.read<BarangProvider>().cariBarang(widget.barangId);
 
     if (barang != null) {
       _namaController.text = barang.nama;
@@ -58,13 +52,17 @@ class _EditBarangScreenState extends State<EditBarangScreen> {
     super.dispose();
   }
 
-  void _simpanPerubahan(Barang barangLama) {
+  Future<void> _simpanPerubahan(Barang barangLama) async {
+    if (_isSaving) return;
+
     if (!_formKey.currentState!.validate()) return;
 
     final harga = double.tryParse(_hargaController.text.trim());
     final stok = int.tryParse(_stokController.text.trim());
 
-    if (harga == null || stok == null) return;
+    if (harga == null || !harga.isFinite || harga <= 0 || stok == null) {
+      return;
+    }
 
     final barangBaru = Barang(
       id: barangLama.id,
@@ -77,33 +75,74 @@ class _EditBarangScreenState extends State<EditBarangScreen> {
           : _deskripsiController.text.trim(),
     );
 
-    context.read<BarangProvider>().editBarang(barangBaru);
+    final provider = context.read<BarangProvider>();
+    final messenger = ScaffoldMessenger.of(context);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Barang berhasil diperbarui.')),
-    );
+    setState(() {
+      _isSaving = true;
+    });
 
-    Navigator.pop(context);
+    bool berhasil = false;
+    String? pesanException;
+
+    try {
+      berhasil = await provider.editBarang(barangBaru);
+    } catch (_) {
+      pesanException = 'Terjadi kesalahan saat memperbarui barang.';
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _isSaving = false;
+    });
+
+    if (berhasil) {
+      Navigator.pop(context);
+
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Barang berhasil diperbarui.')),
+      );
+    } else {
+      final pesanError =
+          pesanException ??
+          provider.errorMessage ??
+          'Gagal memperbarui barang. Silakan coba kembali.';
+
+      messenger.showSnackBar(
+        SnackBar(content: Text(pesanError), backgroundColor: Colors.red),
+      );
+    }
   }
 
   String? _wajibDiisi(String? nilai, String label) {
     if (nilai == null || nilai.trim().isEmpty) {
       return '$label wajib diisi.';
     }
+
     return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final barang = context
-        .watch<BarangProvider>()
-        .cariBarang(widget.barangId);
+    final barang = context.watch<BarangProvider>().cariBarang(widget.barangId);
 
     if (barang == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Edit Barang')),
-        body: const Center(
-          child: Text('Barang tidak ditemukan.'),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Barang tidak ditemukan.'),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Kembali'),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -131,26 +170,27 @@ class _EditBarangScreenState extends State<EditBarangScreen> {
                     const SizedBox(height: 20),
                     TextFormField(
                       controller: _namaController,
+                      enabled: !_isSaving,
                       decoration: const InputDecoration(
                         labelText: 'Nama Barang',
                         border: OutlineInputBorder(),
                       ),
-                      validator: (nilai) =>
-                          _wajibDiisi(nilai, 'Nama barang'),
+                      validator: (nilai) => _wajibDiisi(nilai, 'Nama barang'),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _kategoriController,
+                      enabled: !_isSaving,
                       decoration: const InputDecoration(
                         labelText: 'Kategori',
                         border: OutlineInputBorder(),
                       ),
-                      validator: (nilai) =>
-                          _wajibDiisi(nilai, 'Kategori'),
+                      validator: (nilai) => _wajibDiisi(nilai, 'Kategori'),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _hargaController,
+                      enabled: !_isSaving,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -159,36 +199,38 @@ class _EditBarangScreenState extends State<EditBarangScreen> {
                         border: OutlineInputBorder(),
                       ),
                       validator: (nilai) {
-                        final harga = double.tryParse(
-                          nilai?.trim() ?? '',
-                        );
-                        if (harga == null || harga <= 0) {
+                        final harga = double.tryParse(nilai?.trim() ?? '');
+
+                        if (harga == null || !harga.isFinite || harga <= 0) {
                           return 'Masukkan harga lebih dari 0.';
                         }
+
                         return null;
                       },
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _stokController,
+                      enabled: !_isSaving,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
                         labelText: 'Jumlah Stok',
                         border: OutlineInputBorder(),
                       ),
                       validator: (nilai) {
-                        final stok = int.tryParse(
-                          nilai?.trim() ?? '',
-                        );
+                        final stok = int.tryParse(nilai?.trim() ?? '');
+
                         if (stok == null || stok < 0) {
                           return 'Stok harus bilangan bulat 0 atau lebih.';
                         }
+
                         return null;
                       },
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _deskripsiController,
+                      enabled: !_isSaving,
                       maxLines: 3,
                       decoration: const InputDecoration(
                         labelText: 'Deskripsi (opsional)',
@@ -198,9 +240,19 @@ class _EditBarangScreenState extends State<EditBarangScreen> {
                     ),
                     const SizedBox(height: 24),
                     FilledButton.icon(
-                      onPressed: () => _simpanPerubahan(barang),
-                      icon: const Icon(Icons.save_outlined),
-                      label: const Text('Simpan Perubahan'),
+                      onPressed: _isSaving
+                          ? null
+                          : () => _simpanPerubahan(barang),
+                      icon: _isSaving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.save_outlined),
+                      label: Text(
+                        _isSaving ? 'Menyimpan...' : 'Simpan Perubahan',
+                      ),
                     ),
                   ],
                 ),

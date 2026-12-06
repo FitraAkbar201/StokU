@@ -1,12 +1,58 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
+import '../providers/auth_provider.dart';
 import '../providers/barang_provider.dart';
 import 'daftar_barang_screen.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  @override
+  void initState() {
+    super.initState();
+
+    Future.microtask(() {
+      if (!mounted) return;
+      context.read<BarangProvider>().muatBarang();
+    });
+  }
+
+  Future<void> _konfirmasiLogout() async {
+    final konfirmasi = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Keluar dari Akun'),
+          content: const Text(
+            'Apakah Anda yakin ingin keluar dari akun StokU?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Keluar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (konfirmasi != true || !mounted) return;
+
+    await context.read<AuthProvider>().logout();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,6 +65,11 @@ class DashboardScreen extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Keluar',
+            onPressed: _konfirmasiLogout,
+            icon: const Icon(Icons.logout),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: CircleAvatar(
@@ -59,20 +110,34 @@ class DashboardScreen extends StatelessWidget {
                           'dengan lebih mudah.',
                         ),
                         const SizedBox(height: 24),
+
+                        if (provider.isLoading)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 16),
+                            child: LinearProgressIndicator(),
+                          ),
+
+                        if (provider.errorMessage != null)
+                          _PesanError(
+                            pesan: provider.errorMessage!,
+                            onCobaLagi: () {
+                              provider.muatBarang();
+                            },
+                          ),
+
                         LayoutBuilder(
                           builder: (context, innerConstraints) {
-                            final kolom =
-                                innerConstraints.maxWidth >= 600 ? 2 : 1;
+                            final kolom = innerConstraints.maxWidth >= 600
+                                ? 2
+                                : 1;
 
                             return GridView.count(
                               crossAxisCount: kolom,
                               shrinkWrap: true,
-                              physics:
-                                  const NeverScrollableScrollPhysics(),
+                              physics: const NeverScrollableScrollPhysics(),
                               crossAxisSpacing: 12,
                               mainAxisSpacing: 12,
-                              childAspectRatio:
-                                  kolom == 2 ? 2.2 : 2.2,
+                              childAspectRatio: 2.2,
                               children: [
                                 _KartuRingkasan(
                                   judul: 'Total Jenis Barang',
@@ -110,21 +175,17 @@ class DashboardScreen extends StatelessWidget {
                             ),
                             title: const Text(
                               'Daftar Barang',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: const Text(
                               'Lihat dan kelola persediaan barang',
                             ),
-                            trailing:
-                                const Icon(Icons.chevron_right),
+                            trailing: const Icon(Icons.chevron_right),
                             onTap: () {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) =>
-                                      const DaftarBarangScreen(),
+                                  builder: (_) => const DaftarBarangScreen(),
                                 ),
                               );
                             },
@@ -134,10 +195,7 @@ class DashboardScreen extends StatelessWidget {
                         const Text(
                           'Data stok diperbarui melalui menu '
                           'Daftar Barang.',
-                          style: TextStyle(
-                            color: Colors.black54,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: Colors.black54, fontSize: 13),
                         ),
                       ],
                     ),
@@ -147,6 +205,44 @@ class DashboardScreen extends StatelessWidget {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+class _PesanError extends StatelessWidget {
+  final String pesan;
+  final VoidCallback onCobaLagi;
+
+  const _PesanError({required this.pesan, required this.onCobaLagi});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.red.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Gagal memuat data barang',
+            style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red),
+          ),
+          const SizedBox(height: 8),
+          Text(pesan, style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: onCobaLagi,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Coba Lagi'),
+          ),
+        ],
       ),
     );
   }
@@ -179,10 +275,7 @@ class _KartuRingkasan extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    judul,
-                    style: const TextStyle(fontSize: 13),
-                  ),
+                  Text(judul, style: const TextStyle(fontSize: 13)),
                   const SizedBox(height: 6),
                   Text(
                     nilai,
